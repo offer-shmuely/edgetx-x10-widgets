@@ -140,6 +140,7 @@ local vcache -- valueId cache
 -- imports
 local LibLogClass = assert(loadScript("/WIDGETS/" .. app_name .. "/lib_log.lua", "btd"))
 local LibWidgetToolsClass = assert(loadScript("/WIDGETS/" .. app_name .. "/lib_widget_tools.lua", "btd"))
+local ElrsSettingsClass = assert(loadScript("/WIDGETS/" .. app_name .. "/elrs_settings.lua", "btd"))
 local m_log = LibLogClass(app_name, "/WIDGETS/" .. app_name)
 
 local function log(fmt, ...)
@@ -168,10 +169,10 @@ local function update(wgt, options)
         vMin = "n/a",
         vRev = "n/a",
         vStr = "n/a",
-
     }
     wgt.rx_info = {
     }
+    wgt.elrs = ElrsSettingsClass(m_log)
     wgt.tlm = {
         rfmd = RFMD_NA,
         rqly = 0,
@@ -212,60 +213,29 @@ local function create(zone, options)
     return wgt
 end
 
-local function fieldGetString(data, off)
-    local startOff = off
-    while data[off] ~= 0 do
-        data[off] = string.char(data[off])
-        off = off + 1
-    end
-
-    return table.concat(data, nil, startOff, off - 1), off + 1
-end
-
 local function getModuleInfo(wgt)
     if wgt.module_info.is_filled == true then
         return
     end
 
-    local command, data = crossfireTelemetryPop()
-    if command ~= 0x29 then
-        -- frame_type::device_info = 0x29,
-        local now = getTime()
-        -- Poll the module every second
-        if (wgt.module_info.lastUpd or 0) + 100 < now then
-            crossfireTelemetryPush(0x28, { 0x00, 0xEA }) -- frame_type::device_ping = 0x28, address::radio_transmitter = 0xEA,
-            wgt.module_info.lastUpd = now
-        end
+    wgt.elrs.poll()
+    local info = wgt.elrs.getModuleInfo()
+    if not info.is_filled then
         return
     end
 
-    if data == nil then
-        log("getModuleInfo() - invalid data length: %s", data and #data or "nil")
-        return
-    end
-
-    -- 29 = type
-    -- EA EE = extended packet dest/src
-    if data[2] ~= 0xEE then
-        --   address::crsf_transmitter = 0xEE
-        -- only interested in TX info
-        return
-    end
-    local name, off = fieldGetString(data, 3)
-    wgt.module_info.name = name
-    -- off = serNo ('ELRS') off+4 = hwVer off+8 = swVer
-    wgt.module_info.vMaj = data[off + 9] -- 2.x | 3.x
-    wgt.module_info.vMin = data[off + 10]
-    wgt.module_info.vRev = data[off + 11]
-    wgt.module_info.vStr = string.format("%s (%d.%d.%d)", wgt.module_info.name, wgt.module_info.vMaj, wgt.module_info.vMin, wgt.module_info.vRev)
-
-    log("module_info#")
-    log("wgt.module_info.name: %s", wgt.module_info.name)
-    log("wgt.module_info.vMaj: %s", wgt.module_info.vMaj)
-    log("wgt.module_info.vMin: %s", wgt.module_info.vMin)
-    log("wgt.module_info.vRev: %s", wgt.module_info.vRev)
-    log("ver: %s", wgt.module_info.vStr)
+    wgt.module_info.name = info.name
+    wgt.module_info.vMaj = info.vMaj
+    wgt.module_info.vMin = info.vMin
+    wgt.module_info.vRev = info.vRev
+    wgt.module_info.vStr = info.vStr
     wgt.module_info.is_filled = true
+    log("module_info#")
+    log("wgt.module_info.name: %s", info.name)
+    log("wgt.module_info.vMaj: %s", info.vMaj)
+    log("wgt.module_info.vMin: %s", info.vMin)
+    log("wgt.module_info.vRev: %s", info.vRev)
+    log("ver: %s", info.vStr)
 end
 
 local function getV(wgt, id)
@@ -521,6 +491,49 @@ local function drawModuleName(wgt, Y)
     return Y + TH
 end
 
+local function drawElrsFields(wgt, Y)
+    local state  = wgt.elrs.getState()
+    local fields = wgt.elrs.getFields()
+    local fcount = wgt.elrs.getFieldCount()
+    local lineH  = FS.FONT_6 and 13 or 11   -- compact row height
+
+    if state == "PING" then
+        lcd.drawText(5, Y, "ELRS settings: pinging...", FS.FONT_6 + TXT_COL)
+        return Y + lineH
+    end
+
+    if state == "READ" then
+        lcd.drawText(5, Y, string.format("ELRS settings: reading %d/%d...", #fields, fcount), FS.FONT_6 + TXT_COL)
+        return Y + lineH
+    end
+
+    -- DONE: draw all fields in two columns
+    local col1x = 5
+    local col2x = wgt.zw / 2 + 5
+    local col   = 1
+    local rowY  = Y
+    for _, f in ipairs(fields) do
+        local x = (col == 1) and col1x or col2x
+        local txt
+        if f.value ~= nil then
+            txt = string.format("%s: %s", f.name, f.value)
+        else
+            txt = f.name
+        end
+        lcd.drawText(x, rowY, txt, FS.FONT_6 + TXT_COL)
+        if col == 2 then
+            rowY = rowY + lineH
+            col  = 1
+        else
+            col = 2
+        end
+        if rowY >= wgt.zh - lineH then
+            break  -- don't draw past the screen bottom
+        end
+    end
+    return rowY + lineH
+end
+
 local function calcData(wgt)
     --  log("calcData() called")
 
@@ -667,6 +680,7 @@ local function refresh(wgt, event, touchState)
     Y = drawRssi(wgt, Y, 1)
     Y = drawRssi(wgt, Y, 2)
     Y = drawModuleName(wgt, Y)
+    Y = drawElrsFields(wgt, Y)
 
     --if app_mode (or big screen)
     if wgt.zh > 200 then
