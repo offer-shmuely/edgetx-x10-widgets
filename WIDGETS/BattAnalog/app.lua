@@ -32,13 +32,11 @@
 
 ]]
 
--- Widget to display the levels of Lipo battery from single analog source
--- Author : Offer Shmuely
+-- Author: Offer Shmuely
 -- Date: 2021-2026
 local app_name = "BattAnalog"
 local app_ver = "1.10"
 
--- table.insert(package.searchers or package.loaders, function(filepath)
 -- enable require
 table.insert(package.searchers, function(filepath)
     local f = loadScript(filepath, "btd")
@@ -48,11 +46,10 @@ table.insert(package.searchers, function(filepath)
     return function() return f end
 end)
 
+-- shared per-widget libraries
 -- local m_log = loadScript("/WIDGETS/" .. app_name .. "/lib_log.lua", "btd")(app_name, "/WIDGETS/" .. app_name)
--- local wgt   = loadScript("/WIDGETS/" .. app_name .. "/logic.lua", "btd")(m_log)
 -- local tools = loadScript("/WIDGETS/" .. app_name .. "/lib_widget_tools.lua", "btd")(m_log, app_name, true)
 local m_log = require("/WIDGETS/" .. app_name .. "/lib_log.lua", "btd")(app_name, "/WIDGETS/" .. app_name)
--- local wgt   = require("/WIDGETS/" .. app_name .. "/logic.lua", "btd")(m_log)
 local tools = require("/WIDGETS/" .. app_name .. "/lib_widget_tools.lua", "btd")(m_log, app_name, true)
 
 local CELL_DETECTION_TIME = 8
@@ -195,7 +192,7 @@ local function onTelemetryResetEvent(wgt)
     wgt.cell_detected = false
 end
 
---- This function return the percentage remaining in a single Lipo cel
+--- percentage remaining
 local function getCellPercent(wgt, cellValue)
     if cellValue == nil then
         return 0
@@ -270,7 +267,7 @@ local function calcCellCount(wgt, singleVoltage)
     return 1
 end
 
---- This function returns a table with cels values
+--- returns a table with cels values
 local function calculateBatteryData(wgt)
 
     local v = getValue(wgt.options.sensor)
